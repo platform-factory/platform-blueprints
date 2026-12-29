@@ -1,0 +1,3 @@
+# This chart has no defaults on purpose. Each environment folder in a service's
+# repository states every setting, so that file alone shows what runs there.
+# See examples/ for one complete file per type and values.schema.json for the rules.

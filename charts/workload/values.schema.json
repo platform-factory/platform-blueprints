@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["name", "type", "image", "resources"],
+  "additionalProperties": false,
+  "properties": {
+    "global": {"description": "Helm adds this to every dependency. The chart does not read it.", "type": "object"},
+    "name": {
+      "description": "The registered workload name. It is also the Kubernetes service account.",
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+    },
+    "type": {"enum": ["http", "worker", "job", "cronjob"]},
+    "image": {
+      "type": "object",
+      "required": ["repository"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "description": "Image path without a tag. Its last part must be the workload name.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]+(/[a-z0-9][a-z0-9._-]*)+$"
+        },
+        "tag": {
+          "description": "A release tag, or 'unpublished' until the first release. Nothing runs while it is 'unpublished'.",
+          "type": "string",
+          "pattern": "^([0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z|unpublished)$"
+        },
+        "digest": {
+          "description": "Use instead of tag for a release pinned to one exact image.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      },
+      "oneOf": [{"required": ["tag"]}, {"required": ["digest"]}]
+    },
+    "replicas": {"description": "How many copies run.", "type": "integer", "minimum": 0},
+    "schedule": {
+      "description": "Five fields, each a number, * or */N. UTC in Google's clusters.",
+      "type": "string",
+      "pattern": "^([*]|([*]/)?[0-9]{1,2})( ([*]|([*]/)?[0-9]{1,2})){4}$"
+    },
+    "backoffLimit": {"description": "Retries after a failure.", "type": "integer", "minimum": 0, "maximum": 3},
+    "activeDeadlineSeconds": {
+      "description": "Stop the run after this long, retries included.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600
+    },
+    "resources": {
+      "type": "object",
+      "required": ["requests", "limits"],
+      "additionalProperties": false,
+      "properties": {
+        "requests": {"$ref": "#/definitions/amounts"},
+        "limits": {"$ref": "#/definitions/amounts"}
+      }
+    },
+    "env": {
+      "description": "Plain settings. Never put a password or key here. Everyone who can read the repository can read this file.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[A-Z][A-Z0-9_]*$"},
+      "additionalProperties": {"type": "string"}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"type": {"enum": ["http", "worker"]}}},
+      "then": {
+        "required": ["replicas"],
+        "properties": {"schedule": false, "backoffLimit": false, "activeDeadlineSeconds": false}
+      },
+      "else": {
+        "required": ["backoffLimit", "activeDeadlineSeconds"],
+        "properties": {"replicas": false}
+      }
+    },
+    {
+      "if": {"properties": {"type": {"const": "cronjob"}}},
+      "then": {"required": ["schedule"]},
+      "else": {"properties": {"schedule": false}}
+    }
+  ],
+  "definitions": {
+    "amounts": {
+      "type": "object",
+      "required": ["cpu", "memory"],
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {"type": "string", "pattern": "^[1-9][0-9]{0,3}m$"},
+        "memory": {"type": "string", "pattern": "^[1-9][0-9]{0,3}Mi$"}
+      }
+    }
+  }
+}

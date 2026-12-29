@@ -1,0 +1,55 @@
+{{- if ne (base .Values.image.repository) .Values.name }}
+{{- fail (printf "the image repository must end in the workload name, %s" .Values.name) }}
+{{- end }}
+{{- /* Nothing is rendered before the first release. */ -}}
+{{- if ne (default "" .Values.image.tag) "unpublished" }}
+{{- if has .Values.type (list "http" "worker") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- include "workload.metadata" . | nindent 2 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "workload.labels" . | nindent 6 }}
+  template:
+    {{- include "workload.pod" . | nindent 4 }}
+{{- end }}
+{{- if eq .Values.type "http" }}
+---
+# Reachable inside the cluster only. A public address is a separate request in edge-config.
+apiVersion: v1
+kind: Service
+metadata:
+  {{- include "workload.metadata" . | nindent 2 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "workload.labels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}
+{{- if eq .Values.type "job" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  {{- include "workload.metadata" . | nindent 2 }}
+spec:
+  {{- include "workload.job" . | nindent 2 }}
+{{- end }}
+{{- if eq .Values.type "cronjob" }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  {{- include "workload.metadata" . | nindent 2 }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      {{- include "workload.job" . | nindent 6 }}
+{{- end }}
+{{- end }}

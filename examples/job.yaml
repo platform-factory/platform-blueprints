@@ -1,0 +1,11 @@
+workload:
+  name: import-orders
+  type: job
+  image:
+    repository: us-central1-docker.pkg.dev/example-mgmt/workloads/import-orders
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 250m, memory: 256Mi}
