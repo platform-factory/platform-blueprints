@@ -1,10 +1,11 @@
 # Publishes the chart version in charts/workload/Chart.yaml as the release workload-VERSION.
-# If a run fails, fix the cause and re-run it.
+# If a run fails for a reason outside this repository, re-run it. If the fix is a commit,
+# merging it starts a new run. A run does nothing when the version is already published.
 name: Publish charts
 on:
   push:
     branches: [main]
-    paths: ['charts/**']
+    paths: ['charts/**', 'tests/**', '.github/workflows/**']
 
 # One run at a time, so two runs never create the same release.
 concurrency:

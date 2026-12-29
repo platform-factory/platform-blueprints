@@ -232,6 +232,31 @@ class Chart(unittest.TestCase):
             container["readinessProbe"], {"httpGet": {"path": "/healthz", "port": "http"}}
         )
 
+    def test_nothing_is_added_or_renamed(self):
+        # Such a change would reach a service that only wanted a newer chart version.
+        pod = {"automountServiceAccountToken", "containers", "securityContext", "serviceAccountName"}
+        container = {"image", "name", "resources", "securityContext"}
+        batch = {"activeDeadlineSeconds", "backoffLimit", "template"}
+        http = {"lifecycle", "ports", "readinessProbe"}
+        expected = {
+            "http": ("api", {"replicas", "selector", "template"}, pod | {"terminationGracePeriodSeconds"}, container | http),
+            "worker": ("main", {"replicas", "selector", "template"}, pod, container),
+            "job": ("main", batch, pod | {"restartPolicy"}, container),
+            "cronjob": ("main", {"concurrencyPolicy", "jobTemplate", "schedule"}, pod | {"restartPolicy"}, container),
+        }
+        for kind, (name, spec_keys, pod_keys, container_keys) in expected.items():
+            with self.subTest(type=kind):
+                objects = render(changed(example(kind), {"env": {}}))
+                (obj,) = [o for o in objects if o["kind"] != "Service"]
+                self.assertEqual(set(obj["spec"]), spec_keys)
+                if kind == "cronjob":
+                    self.assertEqual(set(obj["spec"]["jobTemplate"]["spec"]), batch)
+                spec = pod_spec(objects)
+                self.assertEqual(set(spec), pod_keys)
+                (only,) = spec["containers"]
+                self.assertEqual(only["name"], name)
+                self.assertEqual(set(only), container_keys)
+
     def test_settings_reach_the_cluster_unchanged(self):
         for kind in ("http", "worker"):
             deployment = render(changed(example(kind), {"replicas": 3}))
@@ -242,6 +267,12 @@ class Chart(unittest.TestCase):
         env = {"PF_TELEMETRY": "enabled", "NO": "007"}
         (container,) = pod_spec(render(changed(example("http"), {"env": env})))["containers"]
         self.assertEqual({e["name"]: e["value"] for e in container["env"]}, env)
+
+        # The same goes for a service called "on".
+        named = {"name": "on", "image.repository": "example.com/on"}
+        (worker,) = render(changed(example("worker"), named))
+        self.assertEqual(worker["metadata"]["name"], "on")
+        self.assertEqual(pod_spec([worker])["serviceAccountName"], "on")
 
         (cronjob,) = render(example("cronjob"))
         self.assertEqual(cronjob["spec"]["schedule"], "0 2 * * *")

@@ -47,7 +47,7 @@ workload:
 See the result before you open a pull request. The namespace is your team's domain. Add `k8s/*/charts/` and `k8s/*/Chart.lock` to `.gitignore`, because the first command creates them.
 
 ```sh
-helm dependency build k8s/dev
+helm dependency update k8s/dev
 helm template status-api k8s/dev --namespace orders
 ```
 
@@ -55,7 +55,7 @@ In the cluster, Argo CD (the tool that keeps a cluster matching Git) does the sa
 
 ## Settings
 
-The chart has no defaults. It refuses a missing or unknown setting, so `values.yaml` alone shows what runs. The exact rules are in [values.schema.json](charts/workload/values.schema.json).
+The chart has no defaults. It refuses a missing or unknown setting, so `values.yaml` alone shows what runs. **Keep every setting under `workload:`.** Helm ignores anything outside it and does not warn you. The exact rules are in [values.schema.json](charts/workload/values.schema.json).
 
 | Setting | Needed for | Value |
 |---|---|---|
@@ -90,7 +90,7 @@ The cluster has its own rules, and this chart cannot loosen them. A service must
 
 ## Move to a newer chart version
 
-The service's team decides when. In `k8s/dev/Chart.yaml`, change the version on both lines, `version` and `repository`. Open a pull request and check dev. Then do the same for staging, and then production.
+The service's team decides when. In `k8s/dev/Chart.yaml`, change the version on both lines, `version` and `repository`. Run the [two commands](#run-a-service) again to see the result, open a pull request and check dev. Then do the same for staging, and then production.
 
 ## Publish a chart version
 

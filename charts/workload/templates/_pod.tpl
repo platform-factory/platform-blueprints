@@ -1,10 +1,10 @@
 {{- define "workload.labels" -}}
-app.kubernetes.io/name: {{ .Values.name }}
+app.kubernetes.io/name: {{ .Values.name | quote }}
 {{- end -}}
 
 {{/* The metadata every object carries. Argo CD supplies the namespace. */}}
 {{- define "workload.metadata" -}}
-name: {{ .Values.name }}
+name: {{ .Values.name | quote }}
 namespace: {{ .Release.Namespace }}
 {{- end -}}
 
@@ -14,7 +14,7 @@ metadata:
   labels:
     {{- include "workload.labels" . | nindent 4 }}
 spec:
-  serviceAccountName: {{ .Values.name }}
+  serviceAccountName: {{ .Values.name | quote }}
   automountServiceAccountToken: false
   {{- if has .Values.type (list "job" "cronjob") }}
   restartPolicy: Never
