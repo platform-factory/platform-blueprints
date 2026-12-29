@@ -47,8 +47,8 @@ workload:
 See the result before you open a pull request. The namespace is your team's domain. Add `k8s/*/charts/` and `k8s/*/Chart.lock` to `.gitignore`, because the first command creates them.
 
 ```sh
-helm dependency update k8s/dev
-helm template status-api k8s/dev --namespace orders
+helm dependency update k8s/dev &&
+  helm template status-api k8s/dev --namespace orders
 ```
 
 In the cluster, Argo CD (the tool that keeps a cluster matching Git) does the same when it finds a `Chart.yaml`. Remove any `kustomization.yaml` from the folder, because Argo CD would use that instead.

@@ -272,6 +272,8 @@ class Chart(unittest.TestCase):
         named = {"name": "on", "image.repository": "example.com/on"}
         (worker,) = render(changed(example("worker"), named))
         self.assertEqual(worker["metadata"]["name"], "on")
+        labels = {"app.kubernetes.io/name": "on"}
+        self.assertEqual(worker["spec"]["selector"]["matchLabels"], labels)
         self.assertEqual(pod_spec([worker])["serviceAccountName"], "on")
 
         (cronjob,) = render(example("cronjob"))
