@@ -1,0 +1,85 @@
+# Publishes the chart version in charts/workload/Chart.yaml as the release workload-VERSION.
+# If a run fails for a reason outside this repository, re-run it. If the fix is a commit,
+# merging it starts a new run. A run does nothing when the version is already published.
+name: Publish charts
+on:
+  push:
+    branches: [main]
+    paths: ['charts/**', 'tests/**', '.github/workflows/**']
+
+# One run at a time, so two runs never create the same release.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # check.yml has the same step. Change both together.
+      - name: Install Helm 3.19.4, the version Argo CD v3.4.19 bundles
+        env:
+          HELM_VERSION: v3.19.4
+          # From https://get.helm.sh/helm-v3.19.4-linux-amd64.tar.gz.sha256sum
+          HELM_SHA256: 759c656fbd9c11e6a47784ecbeac6ad1eb16a9e76d202e51163ab78504848862
+        run: |
+          curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz linux-amd64/helm
+          sudo mv linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - name: Create the release unless it exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(helm show chart charts/workload | sed -n 's/^version: //p')
+          export TAG="workload-$version"
+
+          # List the releases instead of asking for one, so an API error is not read as "missing".
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.draft) \(.id)"')
+          if grep -q '^false ' <<<"$releases"; then
+            echo "$TAG is already published."
+            exit 0
+          fi
+
+          # A run that stopped halfway leaves a draft. Nobody can use a draft, so start again.
+          while read -r _ id; do
+            if [ -n "$id" ]; then gh api --method DELETE "repos/$GH_REPO/releases/$id"; fi
+          done <<<"$releases"
+
+          helm package charts/workload --destination dist
+          # Without --url the index names the archive by a relative URL. Helm then looks
+          # for it next to the index, which is what makes the release a chart repository.
+          helm repo index dist
+
+          # This makes a draft, uploads both files and then publishes. An immutable release
+          # needs that order, because nothing can be added after it is published.
+          gh release create "$TAG" "dist/$TAG.tgz" dist/index.yaml \
+            --target "$GITHUB_SHA" \
+            --title "workload $version" \
+            --notes "To use this version, see the [README](https://github.com/$GH_REPO#readme)."
+
+          if [ "$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .immutable)" != true ]; then
+            echo "$TAG is published but can still be changed. Turn on immutable releases" >&2
+            echo "in the repository settings, delete this release and its tag, and re-run." >&2
+            exit 1
+          fi

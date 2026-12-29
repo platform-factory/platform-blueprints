@@ -1,0 +1,10 @@
+workload:
+  name: status-api
+  type: http
+  image:
+    repository: us-central1-docker.pkg.dev/example-mgmt/workloads/status-api
+    tag: a1b2c3d4e5f6-20260101T090000Z
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 250m, memory: 256Mi}

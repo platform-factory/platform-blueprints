@@ -1,0 +1,72 @@
+{{- define "workload.labels" -}}
+app.kubernetes.io/name: {{ .Values.name | quote }}
+{{- end -}}
+
+{{/* The metadata every object carries. Argo CD supplies the namespace. */}}
+{{- define "workload.metadata" -}}
+name: {{ .Values.name | quote }}
+namespace: {{ .Release.Namespace }}
+{{- end -}}
+
+{{/* The pod is the same for every type. The clusters refuse a pod that loosens it. */}}
+{{- define "workload.pod" -}}
+metadata:
+  labels:
+    {{- include "workload.labels" . | nindent 4 }}
+spec:
+  serviceAccountName: {{ .Values.name | quote }}
+  automountServiceAccountToken: false
+  {{- if has .Values.type (list "job" "cronjob") }}
+  restartPolicy: Never
+  {{- end }}
+  {{- if eq .Values.type "http" }}
+  # The 60 second pause below, plus 30 seconds for the service to shut down.
+  terminationGracePeriodSeconds: 90
+  {{- end }}
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: {{ ternary "api" "main" (eq .Values.type "http") }}
+      {{- with .Values.image }}
+      image: {{ if .digest }}{{ .repository }}@{{ .digest }}{{ else }}{{ .repository }}:{{ .tag }}{{ end }}
+      {{- end }}
+      {{- with .Values.env }}
+      env:
+        {{- range $name, $value := . }}
+        - name: {{ $name | quote }}
+          value: {{ $value | quote }}
+        {{- end }}
+      {{- end }}
+      {{- if eq .Values.type "http" }}
+      ports:
+        - name: http
+          containerPort: 8080
+      readinessProbe:
+        httpGet:
+          path: /healthz
+          port: http
+      # Keep answering while the load balancer stops sending requests here.
+      # Without this, visitors get errors for a few seconds in every release.
+      # https://cloud.google.com/kubernetes-engine/docs/troubleshooting/load-balancing
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 60
+      {{- end }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        {{- toYaml .Values.resources | nindent 8 }}
+{{- end -}}
+
+{{- define "workload.job" -}}
+backoffLimit: {{ .Values.backoffLimit }}
+activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+template:
+  {{- include "workload.pod" . | nindent 2 }}
+{{- end -}}

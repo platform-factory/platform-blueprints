@@ -1,0 +1,5 @@
+apiVersion: v2
+name: workload
+description: Run one container on the platform as a web service, a worker, a one-time job or a scheduled job.
+type: application
+version: 1.0.0
