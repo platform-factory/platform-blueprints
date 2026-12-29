@@ -1,0 +1,54 @@
+# `chart` is a required check on main, so do not rename the job.
+name: Check charts
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # publish.yml runs these same checks before it publishes.
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # The rules the clusters enforce. Move this commit when those rules change.
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: platform-factory/platform-config
+          ref: edb4467ca0b776a424348b579a5543b9d2592997
+          path: platform-config
+          persist-credentials: false
+
+      # publish.yml has the same step. Change both together.
+      - name: Install Helm 3.19.4, the version Argo CD v3.4.19 bundles
+        env:
+          HELM_VERSION: v3.19.4
+          # From https://get.helm.sh/helm-v3.19.4-linux-amd64.tar.gz.sha256sum
+          HELM_SHA256: 759c656fbd9c11e6a47784ecbeac6ad1eb16a9e76d202e51163ab78504848862
+        run: |
+          curl -fsSL -o helm.tar.gz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz linux-amd64/helm
+          sudo mv linux-amd64/helm /usr/local/bin/helm
+          helm version --short
+
+      - name: Install the test dependencies
+        run: python3 -m pip install 'cel-python==0.5.0' 'PyYAML==6.0.3'
+
+      - name: Test the chart, also against the cluster rules
+        env:
+          PLATFORM_CONFIG: ${{ github.workspace }}/platform-config
+        run: python3 -B -m unittest discover -s tests -v
+
+      - name: Refuse a change to a published version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/check_version.sh
