@@ -79,7 +79,7 @@ The chart has no defaults. It refuses a missing or unknown setting, so `values.y
 - An `http` service keeps answering for 60 seconds before it stops, while the load balancer moves visitors away. It must finish within 90 seconds in total.
 - A scheduled run does not start while the previous one is still going.
 
-The cluster has its own rules, and this chart cannot loosen them. A service must be registered in [platform-domains](https://github.com/platform-factory/platform-domains) and allowed in [platform-config](https://github.com/platform-factory/platform-config), which also limits its image, network and total resources. There, an `http` or `worker` service that follows `main` uses a `tag`. A `job` or `cronjob` uses the approved `digest`.
+The cluster has its own rules, and this chart cannot loosen them. A service needs a file in [platform-apps](https://github.com/platform-factory/platform-apps). [platform-config](https://github.com/platform-factory/platform-config) limits its image, network and total resources. An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`. The image must have the same name as the service.
 
 ## What it cannot do yet
 
