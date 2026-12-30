@@ -1,5 +1,7 @@
-{{- if ne (base .Values.image.repository) .Values.name }}
-{{- fail (printf "the image repository must end in the workload name, %s" .Values.name) }}
+{{- /* Every workload of a service runs the service's one image. */ -}}
+{{- $service := .Values.name | splitList "--" | first }}
+{{- if ne (base .Values.image.repository) $service }}
+{{- fail (printf "the image repository must end in the service's name, %s" $service) }}
 {{- end }}
 {{- /* Nothing is rendered before the first release. */ -}}
 {{- if ne (default "" .Values.image.tag) "unpublished" }}

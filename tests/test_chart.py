@@ -103,8 +103,18 @@ REFUSED = [
     # Name.
     ("name that is a number", "http", {"name": 5}, "at '/name': got number"),
     ("name with capitals", "http", {"name": "Status-Api"}, "at '/name'"),
-    ("name over 40 characters", "http", {"name": "a" * 41}, "at '/name': maxLength"),
-    ("name differs from the image", "http", {"name": "other"}, "must end in the workload name"),
+    ("name over 51 characters", "http", {"name": "a" * 52}, "at '/name': maxLength"),
+    ("name differs from the image", "http", {"name": "other"}, "must end in the service's name, other"),
+    ("image named after the workload", "http", {"name": "status-api--web", "image.repository": "example.com/status-api--web"}, "must end in the service's name, status-api"),
+    ("image of another service", "http", {"name": "other--status-api"}, "must end in the service's name, other"),
+    ("name with nothing after the hyphens", "http", {"name": "status-api--"}, "at '/name'"),
+    ("name with three parts", "http", {"name": "status-api--web--x"}, "at '/name'"),
+    ("name with three hyphens", "http", {"name": "status-api---web"}, "at '/name'"),
+    # Command.
+    ("command on one line", "http", {"command": "python worker.py"}, "at '/command': got string"),
+    ("empty command", "http", {"command": []}, "at '/command': minItems"),
+    ("empty word in a command", "http", {"command": ["python", ""]}, "at '/command/1': minLength"),
+    ("command with a number", "http", {"command": ["sleep", 5]}, "at '/command/1': got number"),
     # Image.
     ("image on one line", "http", {"image": "example.com/status-api:v1"}, "at '/image': got string"),
     ("no repository", "http", {"image.repository": REMOVE}, "missing property 'repository'"),
@@ -280,6 +290,23 @@ class Chart(unittest.TestCase):
         self.assertEqual(cronjob["spec"]["schedule"], "0 2 * * *")
         job = cronjob["spec"]["jobTemplate"]["spec"]
         self.assertEqual((job["backoffLimit"], job["activeDeadlineSeconds"]), (1, 300))
+
+    def test_a_workload_of_a_service_runs_its_image_with_its_own_command(self):
+        for kind in KINDS:
+            with self.subTest(type=kind):
+                settings = example(kind)
+                service = settings["name"]
+                # Without quotes, YAML reads no as false and 007 as a number.
+                command = ["python", "worker.py", "--retry=no", "no", "007"]
+                named = {"name": service + "--part", "command": command}
+                objects = render(changed(settings, named))
+                for obj in objects:
+                    self.assertEqual(obj["metadata"]["name"], service + "--part")
+                spec = pod_spec(objects)
+                self.assertEqual(spec["serviceAccountName"], service + "--part")
+                (container,) = spec["containers"]
+                self.assertEqual(container["command"], command)
+                self.assertTrue(container["image"].startswith(settings["image"]["repository"]))
 
     def test_tag_and_digest(self):
         for kind in KINDS:

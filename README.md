@@ -13,9 +13,9 @@ The chart runs one container in one of four ways:
 
 ## Run a service
 
-Put both files in `k8s/dev/` in the service's repository. `k8s/staging/` and `k8s/prod/` look the same, with their own settings.
+A service has one or more workloads: the parts of it that run on their own, such as a web server and a worker. Each workload has a folder per environment in the service's repository, such as `k8s/dev/status-api/`. Put both files there. `k8s/staging/` and `k8s/prod/` look the same, with their own settings.
 
-`Chart.yaml` says which chart version this environment uses. Pick one from the [releases](https://github.com/platform-factory/platform-blueprints/releases). `1.0.0` here is an example.
+`Chart.yaml` says which chart version this environment uses. Pick one from the [releases](https://github.com/platform-factory/platform-blueprints/releases). `1.1.0` here is an example.
 
 ```yaml
 apiVersion: v2
@@ -23,8 +23,8 @@ name: status-api
 version: 0.0.0 # Helm requires this line. Nothing reads it.
 dependencies:
   - name: workload
-    version: 1.0.0
-    repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.0.0
+    version: 1.1.0
+    repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.1.0
 ```
 
 `values.yaml` holds every setting the service runs with. There is one complete file per type in [examples](examples/).
@@ -44,14 +44,34 @@ workload:
     LOG_LEVEL: info
 ```
 
-See the result before you open a pull request. The namespace is your team's domain. Add `k8s/*/charts/` and `k8s/*/Chart.lock` to `.gitignore`, because the first command creates them.
+See the result before you open a pull request. The namespace is your team's domain. Add `k8s/*/*/charts/` and `k8s/*/*/Chart.lock` to `.gitignore`, because the first command creates them.
 
 ```sh
-helm dependency update k8s/dev &&
-  helm template status-api k8s/dev --namespace orders
+helm dependency update k8s/dev/status-api &&
+  helm template status-api k8s/dev/status-api --namespace orders
 ```
 
 In the cluster, Argo CD (the tool that keeps a cluster matching Git) does the same when it finds a `Chart.yaml`. Remove any `kustomization.yaml` from the folder, because Argo CD would use that instead.
+
+### Run several workloads from one image
+
+All workloads of a service share its image, and each one can start a different program in it. Give a workload the name `<service>--<workload>` and say what it runs. This is the worker of a service called `checkout`, in `k8s/dev/worker/values.yaml`:
+
+```yaml
+workload:
+  name: checkout--worker
+  type: worker
+  image:
+    repository: us-central1-docker.pkg.dev/example-mgmt/workloads/checkout
+    tag: a1b2c3d4e5f6-20260101T090000Z
+  command: ["python", "worker.py"]
+  replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+```
+
+A workload with the same name as its service keeps the plain name, as `status-api` does above.
 
 ## Settings
 
@@ -59,9 +79,9 @@ The chart has no defaults. It refuses a missing or unknown setting, so `values.y
 
 | Setting | Needed for | Value |
 |---|---|---|
-| `name` | all | The registered workload name, at most 40 characters |
+| `name` | all | The service's name, or `<service>--<workload>` when the two names differ. At most 51 characters |
 | `type` | all | `http`, `worker`, `job` or `cronjob` |
-| `image.repository` | all | Image path without a tag. The last part must equal `name` |
+| `image.repository` | all | Image path without a tag. The last part must be the service's name |
 | `image.tag` | one of these two | A release tag, or `unpublished` before the first release. The chart then creates nothing |
 | `image.digest` | one of these two | `sha256:` and 64 characters. Names one exact image |
 | `replicas` | `http`, `worker` | How many copies run |
@@ -69,6 +89,7 @@ The chart has no defaults. It refuses a missing or unknown setting, so `values.y
 | `backoffLimit` | `job`, `cronjob` | Retries after a failure, 0 to 3 |
 | `activeDeadlineSeconds` | `job`, `cronjob` | Stop after this many seconds, retries included. At most 3600 |
 | `resources` | all | `requests` and `limits`, each with `cpu` (`250m`) and `memory` (`256Mi`) |
+| `command` | optional | What to run instead of the image's own command, one word per item |
 | `env` | optional | Plain settings, as text. Quote numbers: `"3"`. Never put a password or key here |
 
 ## What the chart decides for you
@@ -79,7 +100,7 @@ The chart has no defaults. It refuses a missing or unknown setting, so `values.y
 - An `http` service keeps answering for 60 seconds before it stops, while the load balancer moves visitors away. It must finish within 90 seconds in total.
 - A scheduled run does not start while the previous one is still going.
 
-The cluster has its own rules, and this chart cannot loosen them. A service needs a file in [platform-apps](https://github.com/platform-factory/platform-apps). [platform-config](https://github.com/platform-factory/platform-config) limits its image, network and total resources. An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`. The image must have the same name as the service.
+The cluster has its own rules, and this chart cannot loosen them. A service needs a file in [platform-apps](https://github.com/platform-factory/platform-apps). [platform-config](https://github.com/platform-factory/platform-config) limits its image, network and total resources. An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`. The image must have the same name as the service. The `type` must match the workload's `profile` in platform-apps.
 
 ## What it cannot do yet
 
@@ -90,7 +111,7 @@ The cluster has its own rules, and this chart cannot loosen them. A service need
 
 ## Move to a newer chart version
 
-The service's team decides when. In `k8s/dev/Chart.yaml`, change the version on both lines, `version` and `repository`. Run the [two commands](#run-a-service) again to see the result, open a pull request and check dev. Then do the same for staging, and then production.
+The service's team decides when. In `k8s/dev/<workload>/Chart.yaml`, change the version on both lines, `version` and `repository`. Run the [two commands](#run-a-service) again to see the result, open a pull request and check dev. Then do the same for staging, and then production.
 
 ## Publish a chart version
 

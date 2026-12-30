@@ -32,6 +32,9 @@ spec:
       {{- with .Values.image }}
       image: {{ if .digest }}{{ .repository }}@{{ .digest }}{{ else }}{{ .repository }}:{{ .tag }}{{ end }}
       {{- end }}
+      {{- with .Values.command }}
+      command: {{ toJson . }}
+      {{- end }}
       {{- with .Values.env }}
       env:
         {{- range $name, $value := . }}
