@@ -45,6 +45,13 @@ class Admission(unittest.TestCase):
                 with self.subTest(type=kind, object=obj["kind"]):
                     self.assertTrue(self.allowed(obj))
 
+    def test_clusters_accept_several_workloads_of_one_service(self):
+        for kind in KINDS:
+            named = {"name": example(kind)["name"] + "--part", "command": ["run"]}
+            for obj in render(changed(example(kind), named)):
+                with self.subTest(type=kind, object=obj["kind"]):
+                    self.assertTrue(self.allowed(obj))
+
     def test_clusters_refuse_another_image_repository(self):
         for kind in KINDS:
             with self.subTest(type=kind):

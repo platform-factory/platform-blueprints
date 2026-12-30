@@ -6,10 +6,10 @@
   "properties": {
     "global": {"description": "Helm adds this to every dependency. The chart does not read it.", "type": "object"},
     "name": {
-      "description": "The registered workload name. It is also the Kubernetes service account.",
+      "description": "The service's name, or <service>--<workload> when they differ. It is also the Kubernetes service account.",
       "type": "string",
-      "maxLength": 40,
-      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      "maxLength": 51,
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(--[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
     },
     "type": {"enum": ["http", "worker", "job", "cronjob"]},
     "image": {
@@ -18,7 +18,7 @@
       "additionalProperties": false,
       "properties": {
         "repository": {
-          "description": "Image path without a tag. Its last part must be the workload name.",
+          "description": "Image path without a tag. Its last part must be the service's name.",
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9.-]+(/[a-z0-9][a-z0-9._-]*)+$"
         },
@@ -34,6 +34,12 @@
         }
       },
       "oneOf": [{"required": ["tag"]}, {"required": ["digest"]}]
+    },
+    "command": {
+      "description": "What to run instead of the image's own command, one word per item.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
     },
     "replicas": {"description": "How many copies run.", "type": "integer", "minimum": 0},
     "schedule": {
