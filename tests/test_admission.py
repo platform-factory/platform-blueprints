@@ -24,34 +24,20 @@ class Admission(unittest.TestCase):
     def setUpClass(cls):
         sys.path.insert(0, str(Path(PLATFORM_CONFIG).resolve() / "fleet" / "tests"))
         import check
-        from release import permitted
+        from release import marked, permitted
 
         cls.permitted = staticmethod(permitted)
-        # Register the four examples in one domain, as the platform would.
-        releases = []
-        for number, kind in enumerate(KINDS, start=100):
-            settings = example(kind)
-            image = settings["image"]["repository"]
-            release = check.registration(settings["name"], kind, number)
-            if kind in ("http", "worker"):
-                release.update(image=image, revision="main")
-            else:
-                release.update(image=f"{image}@{settings['image']['digest']}")
-            releases.append(release)
-        rendered = check.render(
-            dict(
-                check.BASE,
-                releases=releases,
-                approvedDomains=[check.bound_domain(check.DOMAIN, releases)],
-            )
-        )
+        cls.marked = staticmethod(marked)
+        # Every example comes from one image registry, as in a real cluster.
+        (registry,) = {example(k)["image"]["repository"].rpartition("/")[0] for k in KINDS}
+        rendered = check.render(dict(check.BASE, workloadRegistry=registry))
         cls.policies = {
             policy["metadata"]["name"].split(".")[0]: policy["spec"]
             for policy in check.select(rendered, "ValidatingAdmissionPolicy")
         }
 
     def allowed(self, obj):
-        return self.permitted(self.policies[obj["kind"].lower() + "s"], obj)
+        return self.permitted(self.policies[obj["kind"].lower() + "s"], self.marked(obj))
 
     def test_clusters_accept_every_object(self):
         for kind in KINDS:
