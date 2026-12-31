@@ -1,8 +1,8 @@
 # platform-blueprints
 
-To run a service on the platform, write two short files per environment. The `workload` chart in this repository turns them into Kubernetes YAML. A chart is a versioned template that [Helm](https://helm.sh) fills in with your settings. Services share the chart, so a fix made here reaches each service when its team moves to the new version.
+To run a service on the platform, write two short files per environment. The `workload` chart in this repository turns them into Kubernetes YAML. A chart is a versioned template that [Helm](https://helm.sh) fills in with your settings. Services share the chart, so a fix made here reaches each service when its team moves to the version that has the fix.
 
-The chart runs one container in one of four ways:
+The chart runs one container in one of four ways, as listed in the following table:
 
 | `type` | Use it for | What it creates |
 |---|---|---|
@@ -13,49 +13,59 @@ The chart runs one container in one of four ways:
 
 ## Run a service
 
-A service has one or more workloads: the parts of it that run on their own, such as a web server and a worker. Each workload has a folder per environment in the service's repository, such as `k8s/dev/status-api/`. Put both files there. `k8s/staging/` and `k8s/prod/` look the same, with their own settings.
+A service has one or more workloads: the parts of it that run on their own, such as a web server and a worker. Each workload has a folder per environment in the service's repository, such as `k8s/dev/status-api/`. The folders under `k8s/staging/` and `k8s/prod/` look the same, with their own settings.
 
-`Chart.yaml` says which chart version this environment uses. Pick one from the [releases](https://github.com/platform-factory/platform-blueprints/releases). `1.1.0` here is an example.
+To run a workload in dev, follow these steps in the service's repository:
 
-```yaml
-apiVersion: v2
-name: status-api
-version: 0.0.0 # Helm requires this line. Nothing reads it.
-dependencies:
-  - name: workload
-    version: 1.1.0
-    repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.1.0
-```
+1. In the workload's folder, create a `Chart.yaml` file. It says which chart version this environment uses. Pick a version from the [chart releases](https://github.com/platform-factory/platform-blueprints/releases). The following example uses `1.1.0`:
 
-`values.yaml` holds every setting the service runs with. There is one complete file per type in [examples](examples/).
+   ```yaml
+   apiVersion: v2
+   name: status-api
+   version: 0.0.0 # Helm requires this line. Nothing reads it.
+   dependencies:
+     - name: workload
+       version: 1.1.0
+       repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.1.0
+   ```
 
-```yaml
-workload:
-  name: status-api
-  type: http
-  image:
-    repository: us-central1-docker.pkg.dev/example-mgmt/workloads/status-api
-    tag: a1b2c3d4e5f6-20260101T090000Z
-  replicas: 1
-  resources:
-    requests: {cpu: 50m, memory: 96Mi}
-    limits: {cpu: 250m, memory: 256Mi}
-  env:
-    LOG_LEVEL: info
-```
+2. In the same folder, create a `values.yaml` file. It holds every setting that the service runs with. The following example is for an `http` service. For one complete file per type, see the [example values files](examples/).
 
-See the result before you open a pull request. The namespace is your team's domain. Add `k8s/*/*/charts/` and `k8s/*/*/Chart.lock` to `.gitignore`, because the first command creates them.
+   ```yaml
+   workload:
+     name: status-api
+     type: http
+     image:
+       repository: us-central1-docker.pkg.dev/example-mgmt/workloads/status-api
+       tag: a1b2c3d4e5f6-20260101T090000Z
+     replicas: 1
+     resources:
+       requests: {cpu: 50m, memory: 96Mi}
+       limits: {cpu: 250m, memory: 256Mi}
+     env:
+       LOG_LEVEL: info
+   ```
 
-```sh
-helm dependency update k8s/dev/status-api &&
-  helm template status-api k8s/dev/status-api --namespace orders
-```
+3. If the folder has a `kustomization.yaml` file, remove it. Argo CD, the tool that keeps a cluster matching Git, would use that file instead of the chart.
+4. Add `k8s/*/*/charts/` and `k8s/*/*/Chart.lock` to the `.gitignore` file, because the first command in the next step creates them.
+5. Render the chart and review the result:
 
-In the cluster, Argo CD (the tool that keeps a cluster matching Git) does the same when it finds a `Chart.yaml`. Remove any `kustomization.yaml` from the folder, because Argo CD would use that instead.
+   ```bash
+   helm dependency update k8s/dev/status-api &&
+     helm template status-api k8s/dev/status-api --namespace orders
+   ```
+
+   The namespace is your team's domain, which is `orders` in this example.
+
+6. Open a pull request.
+
+In the cluster, Argo CD renders the chart the same way when it finds a `Chart.yaml` file.
 
 ### Run several workloads from one image
 
-All workloads of a service share its image, and each one can start a different program in it. Give a workload the name `<service>--<workload>` and say what it runs. This is the worker of a service called `checkout`, in `k8s/dev/worker/values.yaml`:
+All workloads of a service share its image, and each one can start a different program in it. Name the workload `SERVICE--WORKLOAD`, where `SERVICE` is the service's name and `WORKLOAD` is the workload's own name. Then set `command` to the program that it runs.
+
+The following example is the worker of a service called `checkout`, in `k8s/dev/worker/values.yaml`:
 
 ```yaml
 workload:
@@ -71,62 +81,89 @@ workload:
     limits: {cpu: 250m, memory: 256Mi}
 ```
 
-A workload with the same name as its service keeps the plain name, as `status-api` does above.
+A workload with the same name as its service keeps the plain name, as `status-api` does in [Run a service](#run-a-service).
 
 ## Settings
 
-The chart has no defaults. It refuses a missing or unknown setting, so `values.yaml` alone shows what runs. **Keep every setting under `workload:`.** Helm ignores anything outside it and does not warn you. The exact rules are in [values.schema.json](charts/workload/values.schema.json).
+The chart has no defaults. It refuses a missing or unknown setting, so `values.yaml` alone shows what runs.
 
-| Setting | Needed for | Value |
+> **Caution:** Keep every setting under `workload:`. Helm ignores anything outside it and doesn't warn you.
+
+The following table describes each setting. For the exact rules, see the [values schema](charts/workload/values.schema.json).
+
+| Setting | Required for | Value |
 |---|---|---|
-| `name` | all | The service's name, or `<service>--<workload>` when the two names differ. At most 51 characters |
-| `type` | all | `http`, `worker`, `job` or `cronjob` |
-| `image.repository` | all | Image path without a tag. The last part must be the service's name |
-| `image.tag` | one of these two | A release tag, or `unpublished` before the first release. The chart then creates nothing |
-| `image.digest` | one of these two | `sha256:` and 64 characters. Names one exact image |
-| `replicas` | `http`, `worker` | How many copies run |
-| `schedule` | `cronjob` | Five fields, each a number, `*` or `*/N`. The time is UTC on GKE |
-| `backoffLimit` | `job`, `cronjob` | Retries after a failure, 0 to 3 |
-| `activeDeadlineSeconds` | `job`, `cronjob` | Stop after this many seconds, retries included. At most 3600 |
-| `resources` | all | `requests` and `limits`, each with `cpu` (`250m`) and `memory` (`256Mi`) |
-| `healthPath` | optional, `http` only | Where the service answers when it is ready. `/healthz` if you leave it out |
-| `disk` | optional, `http` and `worker` | `true` mounts the workload's own disk at `/data`. See [Keep data on a disk](#keep-data-on-a-disk) |
-| `command` | optional | What to run instead of the image's own command, one word per item |
-| `env` | optional | Plain settings, as text. Quote numbers: `"3"`. Never put a password or key here |
+| `name` | All types | The service's name, or `SERVICE--WORKLOAD` when the two names differ. At most 51 characters. |
+| `type` | All types | `http`, `worker`, `job`, or `cronjob`. |
+| `image.repository` | All types | The image path without a tag. The last part must be the service's name. |
+| `image.tag` | All types, unless you set `image.digest` | A release tag, or `unpublished` before the first release. With `unpublished`, the chart creates nothing. |
+| `image.digest` | All types, unless you set `image.tag` | `sha256:` and 64 characters. Names one exact image. |
+| `replicas` | `http`, `worker` | How many copies run. |
+| `schedule` | `cronjob` | Five fields, each a number, `*`, or `*/N`. The time is UTC on Google Kubernetes Engine (GKE). |
+| `backoffLimit` | `job`, `cronjob` | Retries after a failure, from 0 to 3. |
+| `activeDeadlineSeconds` | `job`, `cronjob` | Stop after this many seconds, retries included. At most 3600. |
+| `resources` | All types | `requests` and `limits`, each with `cpu`, such as `250m`, and `memory`, such as `256Mi`. |
+| `healthPath` | Optional, `http` only | Where the service answers when it's ready. `/healthz` if you leave it out. |
+| `disk` | Optional, `http` and `worker` only | `true` mounts the workload's own disk at `/data`. For more information, see [Keep data on a disk](#keep-data-on-a-disk). |
+| `command` | Optional | What to run instead of the image's own command, one word per item. |
+| `env` | Optional | Plain settings, as text. Quote numbers, as in `"3"`. Never put a password or key here. |
 
 ### Keep data on a disk
 
-`disk: true` mounts a disk at `/data` that belongs to this workload alone. The chart does not make the disk. The platform first has to allow it for the service and create it, as described in [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets). Until then the pod waits.
+The `disk: true` setting mounts a disk at `/data` that belongs to this workload alone. The chart doesn't make the disk. The platform first has to allow it for the service and create it, as described in [Disks and buckets](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets). Until then, the pod waits.
 
-A disk has one writer, so the workload runs as one copy. In every release the old copy stops before the new one starts, and the service does not answer for a short time.
+A disk has one writer, so the workload runs as one copy. In every release, the old copy stops before the new one starts, and the service doesn't answer for a short time.
 
-## What the chart decides for you
+## Behavior that the chart sets
+
+The chart decides the following behavior for you:
 
 - The container runs without root, with a read-only file system and no extra privileges.
-- It runs as the service account with the workload's name and gets no Kubernetes token.
-- An `http` service listens on port 8080 and answers `/healthz`, or its `healthPath`, when it is ready.
+- The container runs as the service account with the workload's name and gets no Kubernetes token.
+- An `http` service listens on port 8080 and answers `/healthz`, or its `healthPath`, when it's ready.
 - An `http` service without a disk keeps answering for 60 seconds before it stops, while the load balancer moves visitors away. It must finish within 90 seconds in total.
-- A scheduled run does not start while the previous one is still going.
+- A scheduled run doesn't start while the previous one is still going.
 
-The cluster has its own rules, and this chart cannot loosen them. A service needs a file in [platform-apps](https://github.com/platform-factory/platform-apps). [platform-config](https://github.com/platform-factory/platform-config) limits its image, network and total resources. An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`. The image must have the same name as the service. The `type` must match the workload's `profile` in platform-apps.
+## Rules that the cluster sets
 
-## What it cannot do yet
+The cluster has its own rules, and this chart can't loosen them:
 
-- Create a disk, a database, a bucket or a queue.
-- Mount a password, key or certificate.
-- Give a service a public address. Request one in [edge-config](https://github.com/platform-factory/edge-config).
+- A service needs a file in [`platform-apps`](https://github.com/platform-factory/platform-apps).
+- The [`platform-config`](https://github.com/platform-factory/platform-config) repository limits the service's image, network, and total resources.
+- An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`.
+- The image must have the same name as the service.
+- The `type` must match the workload's `profile` in `platform-apps`.
+
+## Limitations
+
+The chart can't do the following:
+
+- Create a disk, a database, a bucket, or a queue.
+- Mount a password, key, or certificate.
+- Give a service a public address. Request one in [`edge-config`](https://github.com/platform-factory/edge-config).
 - Change the container of a `job` that already exists. Kubernetes refuses that, so the old Job has to be deleted first.
 
-## Move to a newer chart version
+## Upgrade the chart version
 
-The service's team decides when. In `k8s/dev/<workload>/Chart.yaml`, change the version on both lines, `version` and `repository`. Run the [two commands](#run-a-service) again to see the result, open a pull request and check dev. Then do the same for staging, and then production.
+The service's team decides when to upgrade. For each workload, follow these steps:
+
+1. In `k8s/dev/WORKLOAD/Chart.yaml`, where `WORKLOAD` is the workload's folder, change the version in both lines under `dependencies`: `version` and `repository`.
+2. Render the chart again to see the result, as described in [Run a service](#run-a-service).
+3. Open a pull request.
+4. Check dev.
+5. Repeat these steps for staging, and then for production.
 
 ## Publish a chart version
 
-Change the chart and raise `version` in [Chart.yaml](charts/workload/Chart.yaml) in the same pull request. After the merge, the [publish workflow](.github/workflows/publish.yml) runs the tests again and creates the GitHub release `workload-VERSION` with the chart in it.
+In the same pull request, change the chart and raise `version` in the [chart's `Chart.yaml` file](charts/workload/Chart.yaml). After the merge, the [publish workflow](.github/workflows/publish.yml) runs the tests again and creates the GitHub release `workload-VERSION`, where `VERSION` is the chart version. The release has the chart in it.
 
-A published version must never change, because services may be running on it. Two things protect it. The `chart` check refuses a chart that differs from the published one with the same version. GitHub's immutable releases setting locks a release's files and tag once it is published. That setting has to be on in this repository. The publish workflow fails if a new release is not locked.
+A published version must never change, because services might be running on it. Two things protect it:
+
+- The `chart` check refuses a chart that differs from the published one with the same version.
+- GitHub's immutable releases setting locks a release's files and tag after the release is published. That setting has to be on in this repository. The publish workflow fails if a new release isn't locked.
 
 ## Use your own copy
 
-In a fork, turn on immutable releases before the first merge, and use your own repository in the `repository` line. This works only while the repository is public. In a private organization, Helm cannot download release files this way. Publish the chart to your own chart registry instead and change the `repository` line to it.
+In a fork, turn on immutable releases before the first merge, and use your own repository in the `repository` line. This works only while the repository is public.
+
+In a private organization, Helm can't download release files this way. Instead, publish the chart to your own chart registry and change the `repository` line to point to it.
