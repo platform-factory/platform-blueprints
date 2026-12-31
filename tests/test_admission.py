@@ -30,6 +30,13 @@ class Admission(unittest.TestCase):
         cls.marked = staticmethod(marked)
         # Every example comes from one image registry, as in a real cluster.
         (registry,) = {example(k)["image"]["repository"].rpartition("/")[0] for k in KINDS}
+
+        def with_disk(service):
+            values = dict(check.BASE, workloadRegistry=registry, allowances={"orders": {service: {"disk": True}}})
+            (rule,) = [p["spec"] for p in check.select(check.render(values), "ValidatingAdmissionPolicy") if p["metadata"]["name"].startswith("deployments.")]
+            return rule
+
+        cls.with_disk = staticmethod(with_disk)
         rendered = check.render(dict(check.BASE, workloadRegistry=registry))
         cls.policies = {
             policy["metadata"]["name"].split(".")[0]: policy["spec"]
@@ -51,6 +58,15 @@ class Admission(unittest.TestCase):
             for obj in render(changed(example(kind), named)):
                 with self.subTest(type=kind, object=obj["kind"]):
                     self.assertTrue(self.allowed(obj))
+
+    def test_a_disk_needs_an_allowance(self):
+        for kind in ("http", "worker"):
+            settings = changed(example(kind), {"disk": True, "replicas": 1})
+            (deployment,) = [o for o in render(settings) if o["kind"] == "Deployment"]
+            with self.subTest(type=kind):
+                self.assertFalse(self.allowed(deployment))
+                self.assertTrue(self.permitted(self.with_disk(settings["name"]), self.marked(deployment)))
+                self.assertFalse(self.permitted(self.with_disk("another"), self.marked(deployment)))
 
     def test_clusters_refuse_another_image_repository(self):
         for kind in KINDS:
