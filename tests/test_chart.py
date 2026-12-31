@@ -169,6 +169,14 @@ REFUSED = [
     ("cpu that is a number", "http", {"resources.limits.cpu": 1}, "at '/resources/limits/cpu': got number"),
     ("memory that is a number", "http", {"resources.limits.memory": 1}, "at '/resources/limits/memory': got number"),
     ("memory in another unit", "http", {"resources.limits.memory": "1Gi"}, "at '/resources/limits/memory'"),
+    # Health path and disk.
+    ("health path on a worker", "worker", {"healthPath": "/ready"}, "at '/healthPath'"),
+    ("health path without a slash", "http", {"healthPath": "ready"}, "at '/healthPath'"),
+    ("health path with a question", "http", {"healthPath": "/ready?full=1"}, "at '/healthPath'"),
+    ("disk as text", "http", {"disk": "10Gi"}, "at '/disk': got string"),
+    ("disk on a job", "job", {"disk": True}, "at '/disk'"),
+    ("disk on a cronjob", "cronjob", {"disk": True}, "at '/disk'"),
+    ("two copies on one disk", "http", {"disk": True, "replicas": 2}, "at '/replicas': maximum"),
     # Environment variables.
     ("env as a list", "http", {"env": [{"name": "A", "value": "b"}]}, "at '/env': got array"),
     ("env value that is a number", "http", {"env": {"RETRIES": 3}}, "at '/env/RETRIES': got number"),
@@ -241,6 +249,34 @@ class Chart(unittest.TestCase):
         self.assertEqual(
             container["readinessProbe"], {"httpGet": {"path": "/healthz", "port": "http"}}
         )
+
+    def test_health_path(self):
+        for path in ("/ready", "/api/health"):
+            (container,) = pod_spec(render(changed(example("http"), {"healthPath": path})))["containers"]
+            self.assertEqual(container["readinessProbe"]["httpGet"], {"path": path, "port": "http"})
+
+    def test_a_disk_has_one_writer(self):
+        for kind in ("http", "worker"):
+            with self.subTest(type=kind):
+                settings = changed(example(kind), {"disk": True, "replicas": 1})
+                (deployment,) = [o for o in render(settings) if o["kind"] == "Deployment"]
+                self.assertEqual(deployment["spec"]["strategy"], {"type": "Recreate"})
+                spec = pod_spec([deployment])
+                # The workload's own disk and no other. It has the workload's name.
+                claim = {"persistentVolumeClaim": {"claimName": settings["name"]}}
+                self.assertEqual(spec["volumes"], [{"name": "disk", **claim}])
+                (container,) = spec["containers"]
+                self.assertEqual(container["volumeMounts"], [{"name": "disk", "mountPath": "/data"}])
+                self.assertEqual(spec["securityContext"]["fsGroup"], 10001)
+                self.assertEqual(spec["terminationGracePeriodSeconds"], 120)
+                # Nobody else could answer meanwhile, so waiting would only make the gap longer.
+                self.assertNotIn("lifecycle", container)
+
+    def test_no_disk_is_the_same_as_leaving_it_out(self):
+        for kind in ("http", "worker"):
+            with self.subTest(type=kind):
+                settings = changed(example(kind), {"replicas": 2})
+                self.assertEqual(render(changed(settings, {"disk": False})), render(settings))
 
     def test_nothing_is_added_or_renamed(self):
         # Such a change would reach a service that only wanted a newer chart version.
