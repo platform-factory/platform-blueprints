@@ -12,6 +12,11 @@ metadata:
   {{- include "workload.metadata" . | nindent 2 }}
 spec:
   replicas: {{ .Values.replicas }}
+  {{- if .Values.disk }}
+  # Only one copy may write to a disk, so the old one stops before the new one starts.
+  strategy:
+    type: Recreate
+  {{- end }}
   selector:
     matchLabels:
       {{- include "workload.labels" . | nindent 6 }}

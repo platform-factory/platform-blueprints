@@ -19,12 +19,20 @@ spec:
   {{- if has .Values.type (list "job" "cronjob") }}
   restartPolicy: Never
   {{- end }}
-  {{- if eq .Values.type "http" }}
+  {{- if .Values.disk }}
+  # Time to finish writing to the disk.
+  terminationGracePeriodSeconds: 120
+  {{- else if eq .Values.type "http" }}
   # The 60 second pause below, plus 30 seconds for the service to shut down.
   terminationGracePeriodSeconds: 90
   {{- end }}
   securityContext:
     runAsNonRoot: true
+    {{- if .Values.disk }}
+    # A new disk belongs to root. This group may write to it, whatever user the image runs as.
+    fsGroup: 10001
+    fsGroupChangePolicy: OnRootMismatch
+    {{- end }}
     seccompProfile:
       type: RuntimeDefault
   containers:
@@ -48,8 +56,9 @@ spec:
           containerPort: 8080
       readinessProbe:
         httpGet:
-          path: /healthz
+          path: {{ .Values.healthPath | default "/healthz" }}
           port: http
+      {{- if not .Values.disk }}
       # Keep answering while the load balancer stops sending requests here.
       # Without this, visitors get errors for a few seconds in every release.
       # https://cloud.google.com/kubernetes-engine/docs/troubleshooting/load-balancing
@@ -58,6 +67,7 @@ spec:
           sleep:
             seconds: 60
       {{- end }}
+      {{- end }}
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -65,6 +75,15 @@ spec:
           drop: ["ALL"]
       resources:
         {{- toYaml .Values.resources | nindent 8 }}
+      {{- if .Values.disk }}
+      volumeMounts:
+        - name: disk
+          mountPath: /data
+  volumes:
+    - name: disk
+      persistentVolumeClaim:
+        claimName: {{ .Values.name | quote }}
+      {{- end }}
 {{- end -}}
 
 {{- define "workload.job" -}}

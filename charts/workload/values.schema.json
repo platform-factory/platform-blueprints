@@ -63,6 +63,16 @@
         "limits": {"$ref": "#/definitions/amounts"}
       }
     },
+    "healthPath": {
+      "description": "Where an http service answers when it is ready. /healthz if left out.",
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^(/[A-Za-z0-9._-]+)+$"
+    },
+    "disk": {
+      "description": "Mount this workload's own disk at /data. The platform must have made the disk first.",
+      "type": "boolean"
+    },
     "env": {
       "description": "Plain settings. Never put a password or key here. Everyone who can read the repository can read this file.",
       "type": "object",
@@ -79,8 +89,17 @@
       },
       "else": {
         "required": ["backoffLimit", "activeDeadlineSeconds"],
-        "properties": {"replicas": false}
+        "properties": {"replicas": false, "disk": false}
       }
+    },
+    {
+      "if": {"properties": {"type": {"const": "http"}}},
+      "else": {"properties": {"healthPath": false}}
+    },
+    {
+      "$comment": "Two copies would write to one disk.",
+      "if": {"required": ["disk"], "properties": {"disk": {"const": true}}},
+      "then": {"properties": {"replicas": {"maximum": 1}}}
     },
     {
       "if": {"properties": {"type": {"const": "cronjob"}}},

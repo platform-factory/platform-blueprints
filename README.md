@@ -89,22 +89,30 @@ The chart has no defaults. It refuses a missing or unknown setting, so `values.y
 | `backoffLimit` | `job`, `cronjob` | Retries after a failure, 0 to 3 |
 | `activeDeadlineSeconds` | `job`, `cronjob` | Stop after this many seconds, retries included. At most 3600 |
 | `resources` | all | `requests` and `limits`, each with `cpu` (`250m`) and `memory` (`256Mi`) |
+| `healthPath` | optional, `http` only | Where the service answers when it is ready. `/healthz` if you leave it out |
+| `disk` | optional, `http` and `worker` | `true` mounts the workload's own disk at `/data`. See [Keep data on a disk](#keep-data-on-a-disk) |
 | `command` | optional | What to run instead of the image's own command, one word per item |
 | `env` | optional | Plain settings, as text. Quote numbers: `"3"`. Never put a password or key here |
+
+### Keep data on a disk
+
+`disk: true` mounts a disk at `/data` that belongs to this workload alone. The chart does not make the disk. The platform first has to allow it for the service and create it, as described in [platform-config](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets). Until then the pod waits.
+
+A disk has one writer, so the workload runs as one copy. In every release the old copy stops before the new one starts, and the service does not answer for a short time.
 
 ## What the chart decides for you
 
 - The container runs without root, with a read-only file system and no extra privileges.
 - It runs as the service account with the workload's name and gets no Kubernetes token.
-- An `http` service listens on port 8080 and answers `/healthz` when it is ready.
-- An `http` service keeps answering for 60 seconds before it stops, while the load balancer moves visitors away. It must finish within 90 seconds in total.
+- An `http` service listens on port 8080 and answers `/healthz`, or its `healthPath`, when it is ready.
+- An `http` service without a disk keeps answering for 60 seconds before it stops, while the load balancer moves visitors away. It must finish within 90 seconds in total.
 - A scheduled run does not start while the previous one is still going.
 
 The cluster has its own rules, and this chart cannot loosen them. A service needs a file in [platform-apps](https://github.com/platform-factory/platform-apps). [platform-config](https://github.com/platform-factory/platform-config) limits its image, network and total resources. An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`. The image must have the same name as the service. The `type` must match the workload's `profile` in platform-apps.
 
 ## What it cannot do yet
 
-- Create a database, a bucket or a queue.
+- Create a disk, a database, a bucket or a queue.
 - Mount a password, key or certificate.
 - Give a service a public address. Request one in [edge-config](https://github.com/platform-factory/edge-config).
 - Change the container of a `job` that already exists. Kubernetes refuses that, so the old Job has to be deleted first.
