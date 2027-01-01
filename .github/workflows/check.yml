@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: platform-factory/platform-config
-          ref: 440b5975b1ce0f46bbef24e5ce851bffc75ad0fd
+          ref: 9f3f6396b88fadace74aa910d68d78951bd4e9c2
           path: platform-config
           persist-credentials: false
 
