@@ -23,6 +23,7 @@ KINDS = {
     "cronjob": ["batch/v1 CronJob"],
 }
 DIGEST = "sha256:" + "1" * 64
+TAG = "a1b2c3d4e5f6-20260101T090000Z"
 REMOVE = object()
 
 
@@ -124,8 +125,11 @@ REFUSED = [
     ("tag that is a number", "http", {"image.tag": 1}, "at '/image/tag': got number"),
     ("digest that is a number", "job", {"image.digest": 1}, "at '/image/digest': got number"),
     ("short digest", "job", {"image.digest": "sha256:abc"}, "at '/image/digest'"),
-    ("tag and digest together", "http", {"image.digest": DIGEST}, "at '/image': 'oneOf' failed"),
-    ("neither tag nor digest", "http", {"image.tag": REMOVE}, "at '/image': 'oneOf' failed"),
+    ("web service with a tag and no digest", "http", {"image.digest": REMOVE}, "at '/image': missing property 'digest'"),
+    ("worker with a tag and no digest", "worker", {"image.digest": REMOVE}, "at '/image': missing property 'digest'"),
+    ("job with a tag and a digest", "job", {"image.tag": TAG}, "at '/image/tag'"),
+    ("cronjob with a tag and a digest", "cronjob", {"image.tag": TAG}, "at '/image/tag'"),
+    ("neither tag nor digest", "http", {"image.tag": REMOVE, "image.digest": REMOVE}, "at '/image': 'anyOf' failed"),
     # Copies: only for the two types that keep running.
     ("http without replicas", "http", {"replicas": REMOVE}, "missing property 'replicas'"),
     ("worker without replicas", "worker", {"replicas": REMOVE}, "missing property 'replicas'"),
@@ -347,8 +351,10 @@ class Chart(unittest.TestCase):
     def test_tag_and_digest(self):
         for kind in KINDS:
             repository = example(kind)["image"]["repository"]
+            # A web service or worker gives both. A job gives one, as it did before version 1.3.0.
+            both = kind in ("http", "worker")
             for image, expected in (
-                ({"tag": "a1b2c3d4e5f6-20260101T090000Z"}, ":a1b2c3d4e5f6-20260101T090000Z"),
+                ({"tag": TAG, "digest": DIGEST}, f":{TAG}@{DIGEST}") if both else ({"tag": TAG}, ":" + TAG),
                 ({"digest": DIGEST}, "@" + DIGEST),
             ):
                 with self.subTest(type=kind, image=image):

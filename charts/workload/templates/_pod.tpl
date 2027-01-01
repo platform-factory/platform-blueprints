@@ -38,7 +38,8 @@ spec:
   containers:
     - name: {{ ternary "api" "main" (eq .Values.type "http") }}
       {{- with .Values.image }}
-      image: {{ if .digest }}{{ .repository }}@{{ .digest }}{{ else }}{{ .repository }}:{{ .tag }}{{ end }}
+      # With a digest, the cluster pulls exactly that image, and a tag before it is a label for people.
+      image: {{ .repository }}{{ with .tag }}:{{ . }}{{ end }}{{ with .digest }}@{{ . }}{{ end }}
       {{- end }}
       {{- with .Values.command }}
       command: {{ toJson . }}
