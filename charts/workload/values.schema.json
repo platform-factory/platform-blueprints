@@ -73,6 +73,10 @@
       "description": "Mount this workload's own disk at /data. The platform must have made the disk first.",
       "type": "boolean"
     },
+    "secret": {
+      "description": "Mount this workload's own secret at /var/run/pf-app. Its locked file is templates/<name>-app.yaml, next to values.yaml. The platform must have allowed it first.",
+      "type": "boolean"
+    },
     "env": {
       "description": "Plain settings. Never put a password or key here. Everyone who can read the repository can read this file.",
       "type": "object",
@@ -115,6 +119,11 @@
       "$comment": "Two copies would write to one disk.",
       "if": {"required": ["disk"], "properties": {"disk": {"const": true}}},
       "then": {"properties": {"replicas": {"maximum": 1}}}
+    },
+    {
+      "$comment": "The clusters allow one or the other.",
+      "if": {"required": ["secret"], "properties": {"secret": {"const": true}}},
+      "then": {"properties": {"disk": {"const": false}}}
     },
     {
       "if": {"properties": {"type": {"const": "cronjob"}}},

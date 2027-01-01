@@ -9,7 +9,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  {{- include "workload.metadata" . | nindent 2 }}
+  {{- include "workload.metadataAfterSecret" . | nindent 2 }}
 spec:
   replicas: {{ .Values.replicas }}
   {{- if .Values.disk }}
@@ -43,7 +43,7 @@ spec:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  {{- include "workload.metadata" . | nindent 2 }}
+  {{- include "workload.metadataAfterSecret" . | nindent 2 }}
 spec:
   {{- include "workload.job" . | nindent 2 }}
 {{- end }}
@@ -51,7 +51,7 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  {{- include "workload.metadata" . | nindent 2 }}
+  {{- include "workload.metadataAfterSecret" . | nindent 2 }}
 spec:
   schedule: {{ .Values.schedule | quote }}
   concurrencyPolicy: Forbid
