@@ -5,8 +5,10 @@ Needs Helm and PyYAML. Set HELM to use a Helm that is not on the PATH.
 
 import json
 import os
+import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from copy import deepcopy
 from pathlib import Path
@@ -368,6 +370,15 @@ class Chart(unittest.TestCase):
                 repository = example(kind)["image"]["repository"]
                 image = {"repository": repository, "tag": "unpublished"}
                 self.assertEqual(render(changed(example(kind), {"image": image})), [])
+
+    def test_the_guide_example_works_with_the_version_it_names(self):
+        blocks = re.findall(r"^   ```yaml\n(.*?)^   ```", (ROOT / "README.md").read_text(), re.S | re.M)
+        chart, values = (yaml.safe_load(textwrap.dedent(block)) for block in blocks[:2])
+        (dependency,) = chart["dependencies"]
+        version = yaml.safe_load((CHART / "Chart.yaml").read_text())["version"]
+        self.assertEqual(dependency["version"], version)
+        self.assertTrue(dependency["repository"].endswith(f"/workload-{version}"))
+        self.assertEqual([obj["kind"] for obj in render(values["workload"])], ["Service", "Deployment"])
 
     def test_bad_settings_are_refused(self):
         for label, kind, changes, reason in REFUSED:
