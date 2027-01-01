@@ -17,7 +17,7 @@ A service has one or more workloads: the parts of it that run on their own, such
 
 To run a workload in dev, follow these steps in the service's repository:
 
-1. In the workload's folder, create a `Chart.yaml` file. It says which chart version this environment uses. Pick a version from the [chart releases](https://github.com/platform-factory/platform-blueprints/releases). The following example uses `1.1.0`:
+1. In the workload's folder, create a `Chart.yaml` file. It says which chart version this environment uses. Pick a version from the [chart releases](https://github.com/platform-factory/platform-blueprints/releases). The following example uses `1.3.0`:
 
    ```yaml
    apiVersion: v2
@@ -25,8 +25,8 @@ To run a workload in dev, follow these steps in the service's repository:
    version: 0.0.0 # Helm requires this line. Nothing reads it.
    dependencies:
      - name: workload
-       version: 1.1.0
-       repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.1.0
+       version: 1.3.0
+       repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.3.0
    ```
 
 2. In the same folder, create a `values.yaml` file. It holds every setting that the service runs with. The following example is for an `http` service. For one complete file per type, see the [example values files](examples/).
