@@ -28,12 +28,12 @@
           "pattern": "^([0-9a-f]{12}-[0-9]{8}T[0-9]{6}Z|unpublished)$"
         },
         "digest": {
-          "description": "Use instead of tag for a release pinned to one exact image.",
+          "description": "The one exact image to run. A web service or worker gives it with the tag, a job or cronjob alone.",
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         }
       },
-      "oneOf": [{"required": ["tag"]}, {"required": ["digest"]}]
+      "anyOf": [{"required": ["tag"]}, {"required": ["digest"]}]
     },
     "command": {
       "description": "What to run instead of the image's own command, one word per item.",
@@ -91,6 +91,21 @@
         "required": ["backoffLimit", "activeDeadlineSeconds"],
         "properties": {"replicas": false, "disk": false}
       }
+    },
+    {
+      "$comment": "A published web service or worker names its tag and its digest. The cluster pulls by the digest, so a different image behind the same tag cannot start.",
+      "if": {
+        "properties": {
+          "type": {"enum": ["http", "worker"]},
+          "image": {"required": ["tag"], "properties": {"tag": {"not": {"const": "unpublished"}}}}
+        }
+      },
+      "then": {"properties": {"image": {"required": ["digest"]}}}
+    },
+    {
+      "$comment": "A job or cronjob names its digest alone. The clusters refuse a tag there.",
+      "if": {"properties": {"type": {"enum": ["job", "cronjob"]}, "image": {"required": ["digest"]}}},
+      "then": {"properties": {"image": {"properties": {"tag": false}}}}
     },
     {
       "if": {"properties": {"type": {"const": "http"}}},

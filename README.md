@@ -38,6 +38,7 @@ To run a workload in dev, follow these steps in the service's repository:
      image:
        repository: us-central1-docker.pkg.dev/example-mgmt/workloads/status-api
        tag: a1b2c3d4e5f6-20260101T090000Z
+       digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
      replicas: 1
      resources:
        requests: {cpu: 50m, memory: 96Mi}
@@ -74,6 +75,7 @@ workload:
   image:
     repository: us-central1-docker.pkg.dev/example-mgmt/workloads/checkout
     tag: a1b2c3d4e5f6-20260101T090000Z
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
   command: ["python", "worker.py"]
   replicas: 1
   resources:
@@ -96,8 +98,8 @@ The following table describes each setting. For the exact rules, see the [values
 | `name` | All types | The service's name, or `SERVICE--WORKLOAD` when the two names differ. At most 51 characters. |
 | `type` | All types | `http`, `worker`, `job`, or `cronjob`. |
 | `image.repository` | All types | The image path without a tag. The last part must be the service's name. |
-| `image.tag` | All types, unless you set `image.digest` | A release tag, or `unpublished` before the first release. With `unpublished`, the chart creates nothing. |
-| `image.digest` | All types, unless you set `image.tag` | `sha256:` and 64 characters. Names one exact image. |
+| `image.tag` | `http`, `worker` | A release tag, or `unpublished` before the first release. With `unpublished`, the chart creates nothing. A `job` or `cronjob` can also use `unpublished`. |
+| `image.digest` | All types, except with the `unpublished` tag | `sha256:` and 64 characters. Names one exact image. For more information, see [Name the image](#name-the-image). |
 | `replicas` | `http`, `worker` | How many copies run. |
 | `schedule` | `cronjob` | Five fields, each a number, `*`, or `*/N`. The time is UTC on Google Kubernetes Engine (GKE). |
 | `backoffLimit` | `job`, `cronjob` | Retries after a failure, from 0 to 3. |
@@ -107,6 +109,14 @@ The following table describes each setting. For the exact rules, see the [values
 | `disk` | Optional, `http` and `worker` only | `true` mounts the workload's own disk at `/data`. For more information, see [Keep data on a disk](#keep-data-on-a-disk). |
 | `command` | Optional | What to run instead of the image's own command, one word per item. |
 | `env` | Optional | Plain settings, as text. Quote numbers, as in `"3"`. Never put a password or key here. |
+
+### Name the image
+
+From version 1.3.0, an `http` or `worker` service names its release with both `image.tag` and `image.digest`. The publish workflow reports both for every image. The chart writes them as `REPOSITORY:TAG@DIGEST`.
+
+The cluster pulls the image by its digest, so a different image behind the same tag can't start. The tag tells people which release is running. Nothing checks that the tag and the digest name the same image, so copy both from the same workflow run.
+
+A `job` or `cronjob` names its image with `image.digest` alone.
 
 ### Keep data on a disk
 
@@ -130,7 +140,7 @@ The cluster has its own rules, and this chart can't loosen them:
 
 - A service needs a file in [`platform-apps`](https://github.com/platform-factory/platform-apps).
 - The [`platform-config`](https://github.com/platform-factory/platform-config) repository limits the service's image, network, and total resources.
-- An `http` or `worker` service names its release with a `tag`. A `job` or `cronjob` names one exact image with a `digest`.
+- An `http` or `worker` service names its release with a `tag` and a `digest`. A `job` or `cronjob` names one exact image with a `digest` alone.
 - The image must have the same name as the service.
 - The `type` must match the workload's `profile` in `platform-apps`.
 
