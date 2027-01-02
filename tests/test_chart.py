@@ -48,7 +48,15 @@ def changed(settings, changes):
     return settings
 
 
-def helm_template(settings):
+def locked(name, value="AgB"):
+    """What kubeseal writes."""
+    def metadata():
+        return {"name": name + "-app", "namespace": "orders"}
+
+    return {"apiVersion": "bitnami.com/v1alpha1", "kind": "SealedSecret", "metadata": metadata(), "spec": {"encryptedData": {"KEY": value}, "template": {"metadata": metadata()}}}
+
+
+def helm_template(settings, files=None):
     """Use the chart as a dependency, because that is how every service uses it."""
     version = yaml.safe_load((CHART / "Chart.yaml").read_text())["version"]
     with tempfile.TemporaryDirectory() as folder:
@@ -67,6 +75,9 @@ def helm_template(settings):
         Path(folder, "Chart.yaml").write_text(json.dumps(parent))
         Path(folder, "charts").mkdir()
         Path(folder, "charts", "workload").symlink_to(CHART)
+        Path(folder, "templates").mkdir()
+        for name, content in (files or {}).items():
+            Path(folder, "templates", name).write_text(yaml.safe_dump(content))
         # Argo CD names the release <domain>-<service>, so it never equals the service name.
         return subprocess.run(
             [HELM, "template", "orders-example", folder, "--namespace", "orders", "-f", "-"],
@@ -77,8 +88,8 @@ def helm_template(settings):
         )
 
 
-def render(settings):
-    result = helm_template(settings)
+def render(settings, files=None):
+    result = helm_template(settings, files)
     if result.returncode:
         raise AssertionError(result.stderr)
     return [obj for obj in yaml.safe_load_all(result.stdout) if obj]
@@ -183,6 +194,10 @@ REFUSED = [
     ("disk on a job", "job", {"disk": True}, "at '/disk'"),
     ("disk on a cronjob", "cronjob", {"disk": True}, "at '/disk'"),
     ("two copies on one disk", "http", {"disk": True, "replicas": 2}, "at '/replicas': maximum"),
+    # Secret.
+    ("secret as text", "http", {"secret": "password"}, "at '/secret': got string"),
+    ("secret with a disk", "http", {"secret": True, "disk": True, "replicas": 1}, "at '/disk'"),
+    ("secret without its locked file", "http", {"secret": True}, "templates/status-api-app.yaml"),
     # Environment variables.
     ("env as a list", "http", {"env": [{"name": "A", "value": "b"}]}, "at '/env': got array"),
     ("env value that is a number", "http", {"env": {"RETRIES": 3}}, "at '/env/RETRIES': got number"),
@@ -277,6 +292,51 @@ class Chart(unittest.TestCase):
                 self.assertEqual(spec["terminationGracePeriodSeconds"], 120)
                 # Nobody else could answer meanwhile, so waiting would only make the gap longer.
                 self.assertNotIn("lifecycle", container)
+
+    def with_secret(self, kind, value="AgB", **changes):
+        """The objects other than the Service and the locked secret, which the service's own folder brings."""
+        settings = changed(example(kind), {"secret": True} | changes)
+        objects = render(settings, {settings["name"] + "-app.yaml": locked(settings["name"], value)})
+        self.assertEqual([o["kind"] for o in objects].count("SealedSecret"), 1)
+        (obj,) = [o for o in objects if o["kind"] not in ("Service", "SealedSecret")]
+        return obj
+
+    def test_a_secret_is_read_only_files(self):
+        for kind in KINDS:
+            for name in (example(kind)["name"], example(kind)["name"] + "--part"):
+                with self.subTest(type=kind, name=name):
+                    obj = self.with_secret(kind, name=name)
+                    spec = pod_spec([obj])
+                    own = name + "-app"
+                    # 292 is 0444: everyone in the container may read it, and nobody may change it.
+                    self.assertEqual(spec["volumes"], [{"name": own, "secret": {"secretName": own, "defaultMode": 292}}])
+                    (container,) = spec["containers"]
+                    self.assertEqual(container["volumeMounts"], [{"name": own, "mountPath": "/var/run/pf-app", "readOnly": True}])
+                    # Argo CD waits for the secret before it starts what needs it.
+                    self.assertEqual(obj["metadata"]["annotations"], {"argocd.argoproj.io/sync-wave": "1"})
+
+    def test_a_changed_secret_starts_new_pods(self):
+        for kind in ("http", "worker"):
+            with self.subTest(type=kind):
+                one, same, other = (self.with_secret(kind, value)["spec"]["template"]["metadata"]["annotations"] for value in ("AgB", "AgB", "AgC"))
+                self.assertEqual(one, same)
+                self.assertNotEqual(one, other)
+        # Kubernetes refuses a changed Job, and each run reads the secret when it starts.
+        self.assertNotIn("annotations", self.with_secret("job")["spec"]["template"]["metadata"])
+
+    def test_a_plain_secret_is_refused(self):
+        settings = changed(example("http"), {"secret": True})
+        plain = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "status-api-app"}, "stringData": {"KEY": "password"}}
+        for what, content in (("a plain secret", plain), ("another name", locked("other"))):
+            with self.subTest(what):
+                result = helm_template(settings, {"status-api-app.yaml": content})
+                self.assertNotEqual(result.returncode, 0, "Rendered without an error")
+                self.assertIn("must hold one SealedSecret named status-api-app", result.stderr)
+
+    def test_no_secret_is_the_same_as_leaving_it_out(self):
+        for kind in KINDS:
+            with self.subTest(type=kind):
+                self.assertEqual(render(changed(example(kind), {"secret": False})), render(example(kind)))
 
     def test_no_disk_is_the_same_as_leaving_it_out(self):
         for kind in ("http", "worker"):

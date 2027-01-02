@@ -17,7 +17,7 @@ A service has one or more workloads: the parts of it that run on their own, such
 
 To run a workload in dev, follow these steps in the service's repository:
 
-1. In the workload's folder, create a `Chart.yaml` file. It says which chart version this environment uses. Pick a version from the [chart releases](https://github.com/platform-factory/platform-blueprints/releases). The following example uses `1.3.0`:
+1. In the workload's folder, create a `Chart.yaml` file. It says which chart version this environment uses. Pick a version from the [chart releases](https://github.com/platform-factory/platform-blueprints/releases). The following example uses `1.4.0`:
 
    ```yaml
    apiVersion: v2
@@ -25,8 +25,8 @@ To run a workload in dev, follow these steps in the service's repository:
    version: 0.0.0 # Helm requires this line. Nothing reads it.
    dependencies:
      - name: workload
-       version: 1.3.0
-       repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.3.0
+       version: 1.4.0
+       repository: https://github.com/platform-factory/platform-blueprints/releases/download/workload-1.4.0
    ```
 
 2. In the same folder, create a `values.yaml` file. It holds every setting that the service runs with. The following example is for an `http` service. For one complete file per type, see the [example values files](examples/).
@@ -107,6 +107,7 @@ The following table describes each setting. For the exact rules, see the [values
 | `resources` | All types | `requests` and `limits`, each with `cpu`, such as `250m`, and `memory`, such as `256Mi`. |
 | `healthPath` | Optional, `http` only | Where the service answers when it's ready. `/healthz` if you leave it out. |
 | `disk` | Optional, `http` and `worker` only | `true` mounts the workload's own disk at `/data`. For more information, see [Keep data on a disk](#keep-data-on-a-disk). |
+| `secret` | Optional | `true` mounts the workload's own secret at `/var/run/pf-app`. Not together with `disk`. For more information, see [Use a password or key](#use-a-password-or-key). |
 | `command` | Optional | What to run instead of the image's own command, one word per item. |
 | `env` | Optional | Plain settings, as text. Quote numbers, as in `"3"`. Never put a password or key here. |
 
@@ -123,6 +124,23 @@ A `job` or `cronjob` names its image with `image.digest` alone.
 The `disk: true` setting mounts a disk at `/data` that belongs to this workload alone. The chart doesn't make the disk. The platform first has to allow it for the service and create it, as described in [Disks and buckets](https://github.com/platform-factory/platform-config/tree/main/fleet#disks-and-buckets). Until then, the pod waits.
 
 A disk has one writer, so the workload runs as one copy. In every release, the old copy stops before the new one starts, and the service doesn't answer for a short time.
+
+### Use a password or key
+
+A password is stored with the rest of the workload's settings, in a locked file that only the cluster can open. The `secret: true` setting mounts it:
+
+```text
+k8s/dev/status-api/
+  Chart.yaml
+  values.yaml                      secret: true
+  templates/status-api-app.yaml    the locked file
+```
+
+The file is named after the workload, with `-app` at the end. To make it, see [Give a service a secret](https://github.com/platform-factory/platform-config/tree/main/fleet/secrets#give-a-service-a-secret). The platform first has to allow a secret for the service.
+
+Each key of the secret is a read-only file, such as `/var/run/pf-app/API_KEY`. It isn't an environment variable, because those end up in logs and crash reports more easily.
+
+When the locked file changes, a web service or worker starts new pods with the new value. The chart refuses to render without the locked file, or with a plain `Secret` in its place.
 
 ## Behavior that the chart sets
 
@@ -149,7 +167,7 @@ The cluster has its own rules, and this chart can't loosen them:
 The chart can't do the following:
 
 - Create a disk, a database, a bucket, or a queue.
-- Mount a password, key, or certificate.
+- Put a password or key in an environment variable. For a file, see [Use a password or key](#use-a-password-or-key).
 - Give a service a public address. Request one in [`edge-config`](https://github.com/platform-factory/edge-config).
 - Change the container of a `job` that already exists. Kubernetes refuses that, so the old Job has to be deleted first.
 

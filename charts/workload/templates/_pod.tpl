@@ -8,11 +8,45 @@ name: {{ .Values.name | quote }}
 namespace: {{ .Release.Namespace }}
 {{- end -}}
 
+{{/*
+The metadata of the Deployment, Job or CronJob. With a secret, Argo CD first applies the locked
+secret and waits until the cluster has opened it. Otherwise a new pod could start with the old value.
+*/}}
+{{- define "workload.metadataAfterSecret" -}}
+{{ include "workload.metadata" . }}
+{{- if .Values.secret }}
+annotations:
+  argocd.argoproj.io/sync-wave: "1"
+{{- end }}
+{{- end -}}
+
+{{/*
+The workload's locked secret, as it is in the service's repository: templates/<name>-app.yaml, next
+to values.yaml. Helm calls it by the name of the service's own chart, which is this chart's parent.
+*/}}
+{{- define "workload.lockedSecret" -}}
+{{- $folder := trimSuffix (printf "/charts/%s/templates" .Chart.Name) .Template.BasePath }}
+{{- $text := include (printf "%s/templates/%s-app.yaml" $folder .Values.name) . }}
+{{- $locked := fromYaml $text }}
+{{- if or (ne (toString $locked.kind) "SealedSecret") (ne (toString (dig "metadata" "name" "" $locked)) (printf "%s-app" .Values.name)) }}
+{{- fail (printf "templates/%s-app.yaml must hold one SealedSecret named %s-app. If it holds a plain Secret, replace the password, because Git keeps it." .Values.name .Values.name) }}
+{{- end }}
+{{- $text }}
+{{- end -}}
+
 {{/* The pod is the same for every type. The clusters refuse a pod that loosens it. */}}
 {{- define "workload.pod" -}}
 metadata:
   labels:
     {{- include "workload.labels" . | nindent 4 }}
+  {{- if .Values.secret }}
+  {{- $locked := include "workload.lockedSecret" . }}
+  {{- if has .Values.type (list "http" "worker") }}
+  annotations:
+    # A changed secret changes this line, which starts new pods. Kubernetes alone would not.
+    platform.thecloudgeek.io/secret: {{ sha256sum $locked }}
+  {{- end }}
+  {{- end }}
 spec:
   serviceAccountName: {{ .Values.name | quote }}
   automountServiceAccountToken: false
@@ -76,6 +110,18 @@ spec:
           drop: ["ALL"]
       resources:
         {{- toYaml .Values.resources | nindent 8 }}
+      {{- if .Values.secret }}
+      # Each key of the secret is a file here.
+      volumeMounts:
+        - name: {{ printf "%s-app" .Values.name }}
+          mountPath: /var/run/pf-app
+          readOnly: true
+  volumes:
+    - name: {{ printf "%s-app" .Values.name }}
+      secret:
+        secretName: {{ printf "%s-app" .Values.name }}
+        defaultMode: 0444
+      {{- end }}
       {{- if .Values.disk }}
       volumeMounts:
         - name: disk
